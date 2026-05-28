@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -42,18 +42,23 @@ export default function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [errored, setErrored] = useState(false);
 
+  const cancelledRef = useRef(false);
+
   const loadAll = useCallback(async () => {
     if (!session) return;
     const userId = session.user.id;
     setErrored(false);
 
-    const { data: profileRow } = await supabase
+    const { data: profileRow, error: profileError } = await supabase
       .from('profiles')
       .select('username, bio, avatar_url')
       .eq('id', userId)
       .single();
+    if (cancelledRef.current) return;
 
-    if (profileRow) {
+    if (profileError) {
+      setErrored(true);
+    } else if (profileRow) {
       setProfile(profileRow);
       if (profileRow.avatar_url) {
         setAvatarUri(
@@ -65,6 +70,8 @@ export default function ProfileScreen() {
     }
 
     const { data: postRows, error } = await listMyPosts(userId);
+    if (cancelledRef.current) return;
+
     if (error) {
       setErrored(true);
     } else {
@@ -74,13 +81,13 @@ export default function ProfileScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      let cancelled = false;
+      cancelledRef.current = false;
       (async () => {
         await loadAll();
-        if (!cancelled) setLoading(false);
+        if (!cancelledRef.current) setLoading(false);
       })();
       return () => {
-        cancelled = true;
+        cancelledRef.current = true;
       };
     }, [loadAll]),
   );
@@ -141,7 +148,7 @@ export default function ProfileScreen() {
       return (
         <View style={styles.emptyWrap}>
           <ThemedText themeColor="textSecondary">
-            Couldn&apos;t load your posts. Pull to retry.
+            Couldn&apos;t load your profile. Pull to retry.
           </ThemedText>
         </View>
       );
