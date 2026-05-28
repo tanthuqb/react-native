@@ -1,7 +1,15 @@
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  Dimensions,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -9,6 +17,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/contexts/auth';
 import { useTheme } from '@/hooks/use-theme';
+import { getPostImagePublicUrl, listMyPosts, type PostThumbnail } from '@/utils/posts';
 import { supabase } from '@/utils/supabase';
 
 type ProfileData = {
@@ -17,6 +26,10 @@ type ProfileData = {
   avatar_url: string | null;
 };
 
+const GRID_GAP = 1;
+const COLUMNS = 3;
+const TILE_SIZE = (Dimensions.get('window').width - GRID_GAP * (COLUMNS - 1)) / COLUMNS;
+
 export default function ProfileScreen() {
   const { session } = useAuth();
   const router = useRouter();
@@ -24,17 +37,15 @@ export default function ProfileScreen() {
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
-  const [postCount, setPostCount] = useState<number>(0);
+  const [posts, setPosts] = useState<PostThumbnail[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errored, setErrored] = useState(false);
 
-  useEffect(() => {
-    if (!session) return;
-    loadProfile();
-  }, [session]);
-
-  const loadProfile = async () => {
+  const loadAll = useCallback(async () => {
     if (!session) return;
     const userId = session.user.id;
+    setErrored(false);
 
     const { data: profileRow } = await supabase
       .from('profiles')
@@ -45,21 +56,116 @@ export default function ProfileScreen() {
     if (profileRow) {
       setProfile(profileRow);
       if (profileRow.avatar_url) {
-        const url = supabase.storage
-          .from('avatars')
-          .getPublicUrl(profileRow.avatar_url).data.publicUrl;
-        setAvatarUri(url);
+        setAvatarUri(
+          supabase.storage.from('avatars').getPublicUrl(profileRow.avatar_url).data.publicUrl,
+        );
+      } else {
+        setAvatarUri(null);
       }
     }
 
-    const { count } = await supabase
-      .from('posts')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', userId);
+    const { data: postRows, error } = await listMyPosts(userId);
+    if (error) {
+      setErrored(true);
+    } else {
+      setPosts(postRows ?? []);
+    }
+  }, [session]);
 
-    setPostCount(count ?? 0);
-    setLoading(false);
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      (async () => {
+        await loadAll();
+        if (!cancelled) setLoading(false);
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }, [loadAll]),
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadAll();
+    setRefreshing(false);
   };
+
+  const username = profile?.username ?? session?.user.email?.split('@')[0] ?? 'user';
+  const bio = profile?.bio ?? '';
+  const initial = username.charAt(0).toUpperCase();
+
+  const renderHeader = () => (
+    <View style={styles.headerWrap}>
+      <View style={styles.headerRow}>
+        <View style={styles.flex} />
+        <Pressable
+          onPress={() => router.push('/settings')}
+          hitSlop={12}
+          accessibilityLabel="Open settings">
+          <ThemedText style={styles.gearIcon}>⚙</ThemedText>
+        </Pressable>
+      </View>
+
+      <View style={styles.topRow}>
+        {avatarUri ? (
+          <Image source={{ uri: avatarUri }} style={styles.avatar} contentFit="cover" />
+        ) : (
+          <View
+            style={[
+              styles.avatar,
+              styles.avatarFallback,
+              { backgroundColor: theme.backgroundElement },
+            ]}>
+            <ThemedText style={styles.initials}>{initial}</ThemedText>
+          </View>
+        )}
+
+        <View style={styles.statBlock}>
+          <ThemedText style={styles.statNumber}>{posts.length}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {posts.length === 1 ? 'post' : 'posts'}
+          </ThemedText>
+        </View>
+      </View>
+
+      <View style={styles.bioBlock}>
+        <ThemedText style={styles.username}>@{username}</ThemedText>
+        {bio ? <ThemedText type="small">{bio}</ThemedText> : null}
+      </View>
+    </View>
+  );
+
+  const renderEmpty = () => {
+    if (errored) {
+      return (
+        <View style={styles.emptyWrap}>
+          <ThemedText themeColor="textSecondary">
+            Couldn&apos;t load your posts. Pull to retry.
+          </ThemedText>
+        </View>
+      );
+    }
+    return (
+      <View style={styles.emptyWrap}>
+        <ThemedText themeColor="textSecondary">
+          No posts yet — tap + to share your first park.
+        </ThemedText>
+      </View>
+    );
+  };
+
+  const renderTile = ({ item }: { item: PostThumbnail }) => (
+    <Pressable
+      onPress={() => router.push(`/post-detail/${item.id}`)}
+      style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}>
+      <Image
+        source={{ uri: getPostImagePublicUrl(item.image_url) }}
+        style={styles.tileImage}
+        contentFit="cover"
+      />
+    </Pressable>
+  );
 
   if (loading) {
     return (
@@ -71,49 +177,19 @@ export default function ProfileScreen() {
     );
   }
 
-  const username = profile?.username ?? session?.user.email?.split('@')[0] ?? 'user';
-  const bio = profile?.bio ?? '';
-  const initial = username.charAt(0).toUpperCase();
-
   return (
     <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.headerRow}>
-          <View style={styles.flex} />
-          <Pressable
-            onPress={() => router.push('/settings')}
-            hitSlop={12}
-            accessibilityLabel="Open settings">
-            <ThemedText style={styles.gearIcon}>⚙</ThemedText>
-          </Pressable>
-        </View>
-
-        <View style={styles.topRow}>
-          {avatarUri ? (
-            <Image source={{ uri: avatarUri }} style={styles.avatar} contentFit="cover" />
-          ) : (
-            <View
-              style={[
-                styles.avatar,
-                styles.avatarFallback,
-                { backgroundColor: theme.backgroundElement },
-              ]}>
-              <ThemedText style={styles.initials}>{initial}</ThemedText>
-            </View>
-          )}
-
-          <View style={styles.statBlock}>
-            <ThemedText style={styles.statNumber}>{postCount}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {postCount === 1 ? 'post' : 'posts'}
-            </ThemedText>
-          </View>
-        </View>
-
-        <View style={styles.bioBlock}>
-          <ThemedText style={styles.username}>@{username}</ThemedText>
-          {bio ? <ThemedText type="small">{bio}</ThemedText> : null}
-        </View>
+      <SafeAreaView style={styles.flex} edges={['top']}>
+        <FlatList
+          data={posts}
+          keyExtractor={(item) => item.id}
+          numColumns={COLUMNS}
+          renderItem={renderTile}
+          ListHeaderComponent={renderHeader}
+          ListEmptyComponent={renderEmpty}
+          columnWrapperStyle={posts.length > 0 ? styles.row : undefined}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        />
       </SafeAreaView>
     </ThemedView>
   );
@@ -121,17 +197,17 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-  },
+  flex: { flex: 1 },
   centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  flex: { flex: 1 },
+  headerWrap: {
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
+  },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -169,10 +245,29 @@ const styles = StyleSheet.create({
   },
   bioBlock: {
     gap: Spacing.one,
-    marginBottom: Spacing.four,
   },
   username: {
     fontSize: 16,
     fontWeight: '600',
+  },
+  row: {
+    gap: GRID_GAP,
+    marginBottom: GRID_GAP,
+  },
+  tile: {
+    width: TILE_SIZE,
+    height: TILE_SIZE,
+  },
+  tilePressed: {
+    opacity: 0.7,
+  },
+  tileImage: {
+    width: '100%',
+    height: '100%',
+  },
+  emptyWrap: {
+    paddingVertical: Spacing.five,
+    paddingHorizontal: Spacing.four,
+    alignItems: 'center',
   },
 });
