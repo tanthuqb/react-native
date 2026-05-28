@@ -1,33 +1,91 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { deletePost, getPost, getPostImagePublicUrl, type Post } from '@/utils/posts';
+import { useTheme } from '@/hooks/use-theme';
+import {
+  deletePost,
+  getPost,
+  getPostImagePublicUrl,
+  updatePost,
+  type Post,
+} from '@/utils/posts';
 
 export default function PostDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
 
+  const theme = useTheme();
+
   const [post, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [draftParkName, setDraftParkName] = useState('');
+  const [draftCaption, setDraftCaption] = useState('');
 
   const openMenu = () => {
     if (!post) return;
     Alert.alert('Post options', '', [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: confirmDelete,
-      },
+      { text: 'Edit', onPress: enterEdit },
+      { text: 'Delete', style: 'destructive', onPress: confirmDelete },
     ]);
+  };
+
+  const enterEdit = () => {
+    if (!post) return;
+    setDraftParkName(post.park_name);
+    setDraftCaption(post.caption ?? '');
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    setEditing(false);
+  };
+
+  const handleSave = async () => {
+    if (!post) return;
+    const trimmedPark = draftParkName.trim();
+    if (!trimmedPark) {
+      Alert.alert('Park name is required.');
+      return;
+    }
+    Keyboard.dismiss();
+    setSaving(true);
+    const { error } = await updatePost(post.id, {
+      park_name: trimmedPark,
+      caption: draftCaption.trim() || null,
+    });
+    setSaving(false);
+    if (error) {
+      Alert.alert('Save Error', error.message);
+      return;
+    }
+    setPost({
+      ...post,
+      park_name: trimmedPark,
+      caption: draftCaption.trim() || null,
+    });
+    setEditing(false);
   };
 
   const confirmDelete = () => {
@@ -102,42 +160,108 @@ export default function PostDetailScreen() {
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.flex} edges={['top']}>
         <View style={styles.headerBar}>
-          <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Back">
-            <ThemedText style={styles.headerIcon}>‹</ThemedText>
-          </Pressable>
-          <View style={styles.flex} />
-          <Pressable
-            onPress={openMenu}
-            disabled={deleting}
-            hitSlop={12}
-            accessibilityLabel="Post options">
-            {deleting ? (
-              <ActivityIndicator size="small" />
-            ) : (
-              <ThemedText style={styles.headerIcon}>⋯</ThemedText>
-            )}
-          </Pressable>
+          {editing ? (
+            <>
+              <Pressable onPress={cancelEdit} hitSlop={12} accessibilityLabel="Cancel edit">
+                <ThemedText type="link">Cancel</ThemedText>
+              </Pressable>
+              <View style={styles.flex} />
+              <Pressable
+                onPress={handleSave}
+                disabled={saving}
+                hitSlop={12}
+                accessibilityLabel="Save changes">
+                {saving ? (
+                  <ActivityIndicator size="small" />
+                ) : (
+                  <ThemedText type="link" style={styles.saveLink}>
+                    Save
+                  </ThemedText>
+                )}
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable onPress={() => router.back()} hitSlop={12} accessibilityLabel="Back">
+                <ThemedText style={styles.headerIcon}>‹</ThemedText>
+              </Pressable>
+              <View style={styles.flex} />
+              <Pressable
+                onPress={openMenu}
+                disabled={deleting}
+                hitSlop={12}
+                accessibilityLabel="Post options">
+                {deleting ? (
+                  <ActivityIndicator size="small" />
+                ) : (
+                  <ThemedText style={styles.headerIcon}>⋯</ThemedText>
+                )}
+              </Pressable>
+            </>
+          )}
         </View>
 
-        <ScrollView contentContainerStyle={styles.scroll}>
-          <Image
-            source={{ uri: getPostImagePublicUrl(post.image_url) }}
-            style={styles.image}
-            contentFit="cover"
-          />
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            contentContainerStyle={styles.scroll}
+            keyboardShouldPersistTaps="handled">
+            <Image
+              source={{ uri: getPostImagePublicUrl(post.image_url) }}
+              style={styles.image}
+              contentFit="cover"
+            />
 
-          <View style={styles.meta}>
-            <ThemedText type="subtitle" style={styles.parkName}>
-              {post.park_name}
-            </ThemedText>
-            {post.caption ? (
-              <ThemedText style={styles.caption}>{post.caption}</ThemedText>
-            ) : null}
-            <ThemedText type="small" themeColor="textSecondary">
-              {timestamp}
-            </ThemedText>
-          </View>
-        </ScrollView>
+            <View style={styles.meta}>
+              {editing ? (
+                <>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Park Name
+                  </ThemedText>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      { color: theme.text, backgroundColor: theme.backgroundElement },
+                    ]}
+                    value={draftParkName}
+                    onChangeText={setDraftParkName}
+                    placeholder="Park name"
+                    placeholderTextColor={theme.textSecondary}
+                  />
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Caption
+                  </ThemedText>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      styles.captionInput,
+                      { color: theme.text, backgroundColor: theme.backgroundElement },
+                    ]}
+                    value={draftCaption}
+                    onChangeText={setDraftCaption}
+                    placeholder="Share your experience..."
+                    placeholderTextColor={theme.textSecondary}
+                    multiline
+                    textAlignVertical="top"
+                  />
+                </>
+              ) : (
+                <>
+                  <ThemedText type="subtitle" style={styles.parkName}>
+                    {post.park_name}
+                  </ThemedText>
+                  {post.caption ? (
+                    <ThemedText style={styles.caption}>{post.caption}</ThemedText>
+                  ) : null}
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {timestamp}
+                  </ThemedText>
+                </>
+              )}
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -184,5 +308,18 @@ const styles = StyleSheet.create({
   caption: {
     fontSize: 16,
     lineHeight: 22,
+  },
+  saveLink: {
+    fontWeight: '600',
+  },
+  input: {
+    borderRadius: 12,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+  captionInput: {
+    minHeight: 100,
+    paddingTop: 12,
   },
 });
