@@ -20,7 +20,7 @@ export default function PostDetailScreen() {
 
   const openMenu = () => {
     if (!post) return;
-    Alert.alert('Post options', undefined, [
+    Alert.alert('Post options', '', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
