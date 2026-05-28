@@ -60,6 +60,8 @@ export default function PostDetailScreen() {
 
   const cancelEdit = () => {
     setEditing(false);
+    setDraftParkName('');
+    setDraftCaption('');
   };
 
   const handleSave = async () => {
@@ -69,11 +71,12 @@ export default function PostDetailScreen() {
       Alert.alert('Park name is required.');
       return;
     }
+    const trimmedCaption = draftCaption.trim() || null;
     Keyboard.dismiss();
     setSaving(true);
     const { error } = await updatePost(post.id, {
       park_name: trimmedPark,
-      caption: draftCaption.trim() || null,
+      caption: trimmedCaption,
     });
     setSaving(false);
     if (error) {
@@ -83,7 +86,7 @@ export default function PostDetailScreen() {
     setPost({
       ...post,
       park_name: trimmedPark,
-      caption: draftCaption.trim() || null,
+      caption: trimmedCaption,
     });
     setEditing(false);
   };
