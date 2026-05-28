@@ -97,7 +97,8 @@ export default function PostDetailScreen() {
     let newImagePath: string | undefined;
 
     if (newImageLocal) {
-      const ext = newImageLocal.split('.').pop() ?? 'jpg';
+      const rawExt = newImageLocal.split('?')[0].split('.').pop()?.toLowerCase() ?? 'jpg';
+      const ext = rawExt === 'heic' || rawExt === 'heif' ? 'jpg' : rawExt;
       const fileName = `${Date.now()}.${ext}`;
       const path = `${session.user.id}/${fileName}`;
 
@@ -127,6 +128,7 @@ export default function PostDetailScreen() {
 
     if (error) {
       setSaving(false);
+      // TODO: best-effort remove newImagePath from storage to avoid orphan on partial failure
       Alert.alert('Save Error', error.message);
       return;
     }
