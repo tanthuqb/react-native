@@ -20,7 +20,7 @@ export type UpdatePostPatch = {
   image_url?: string;
 };
 
-export async function listMyPosts(userId: string) {
+export function listMyPosts(userId: string) {
   return supabase
     .from('posts')
     .select('id, image_url, created_at')
@@ -29,7 +29,7 @@ export async function listMyPosts(userId: string) {
     .returns<PostThumbnail[]>();
 }
 
-export async function getPost(id: string) {
+export function getPost(id: string) {
   return supabase
     .from('posts')
     .select('*')
@@ -37,20 +37,18 @@ export async function getPost(id: string) {
     .single<Post>();
 }
 
-export async function updatePost(id: string, patch: UpdatePostPatch) {
+export function updatePost(id: string, patch: UpdatePostPatch) {
   return supabase.from('posts').update(patch).eq('id', id);
 }
 
 export async function deletePost(id: string, imagePath: string) {
-  const { error: storageError } = await supabase.storage
-    .from('post-images')
-    .remove([imagePath]);
+  const { error: dbError } = await supabase.from('posts').delete().eq('id', id);
 
-  if (storageError) {
-    return { error: storageError };
+  if (dbError) {
+    return { error: dbError };
   }
 
-  return supabase.from('posts').delete().eq('id', id);
+  return supabase.storage.from('post-images').remove([imagePath]);
 }
 
 export function getPostImagePublicUrl(path: string) {
