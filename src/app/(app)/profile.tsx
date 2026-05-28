@@ -34,11 +34,12 @@ export default function ProfileScreen() {
 
   const loadProfile = async () => {
     if (!session) return;
+    const userId = session.user.id;
 
     const { data: profileRow } = await supabase
       .from('profiles')
       .select('username, bio, avatar_url')
-      .eq('id', session.user.id)
+      .eq('id', userId)
       .single();
 
     if (profileRow) {
@@ -54,7 +55,7 @@ export default function ProfileScreen() {
     const { count } = await supabase
       .from('posts')
       .select('id', { count: 'exact', head: true })
-      .eq('user_id', session.user.id);
+      .eq('user_id', userId);
 
     setPostCount(count ?? 0);
     setLoading(false);
