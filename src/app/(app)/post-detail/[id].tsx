@@ -1,13 +1,13 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { getPost, getPostImagePublicUrl, type Post } from '@/utils/posts';
+import { deletePost, getPost, getPostImagePublicUrl, type Post } from '@/utils/posts';
 
 export default function PostDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -16,11 +16,46 @@ export default function PostDetailScreen() {
   const [post, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const openMenu = () => {
+    if (!post) return;
+    Alert.alert('Post options', undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: confirmDelete,
+      },
+    ]);
+  };
+
+  const confirmDelete = () => {
+    if (!post) return;
+    Alert.alert('Delete post?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: handleDelete },
+    ]);
+  };
+
+  const handleDelete = async () => {
+    if (!post) return;
+    setDeleting(true);
+    const { error } = await deletePost(post.id, post.image_url);
+    setDeleting(false);
+    if (error) {
+      Alert.alert('Delete Error', error.message);
+      return;
+    }
+    router.back();
+  };
 
   useEffect(() => {
     if (!id) return;
+    let cancelled = false;
     (async () => {
       const { data, error } = await getPost(id);
+      if (cancelled) return;
       if (error || !data) {
         setNotFound(true);
       } else {
@@ -28,6 +63,9 @@ export default function PostDetailScreen() {
       }
       setLoading(false);
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   if (loading) {
@@ -68,6 +106,17 @@ export default function PostDetailScreen() {
             <ThemedText style={styles.headerIcon}>‹</ThemedText>
           </Pressable>
           <View style={styles.flex} />
+          <Pressable
+            onPress={openMenu}
+            disabled={deleting}
+            hitSlop={12}
+            accessibilityLabel="Post options">
+            {deleting ? (
+              <ActivityIndicator size="small" />
+            ) : (
+              <ThemedText style={styles.headerIcon}>⋯</ThemedText>
+            )}
+          </Pressable>
         </View>
 
         <ScrollView contentContainerStyle={styles.scroll}>
