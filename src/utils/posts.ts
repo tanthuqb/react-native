@@ -43,12 +43,9 @@ export function updatePost(id: string, patch: UpdatePostPatch) {
 
 export async function deletePost(id: string, imagePath: string) {
   const { error: dbError } = await supabase.from('posts').delete().eq('id', id);
-
-  if (dbError) {
-    return { error: dbError };
-  }
-
-  return supabase.storage.from('post-images').remove([imagePath]);
+  if (dbError) return { error: dbError };
+  await supabase.storage.from('post-images').remove([imagePath]);
+  return { error: null };
 }
 
 export function getPostImagePublicUrl(path: string) {

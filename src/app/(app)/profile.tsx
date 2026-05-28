@@ -140,6 +140,13 @@ export default function ProfileScreen() {
         <ThemedText style={styles.username}>@{username}</ThemedText>
         {bio ? <ThemedText type="small">{bio}</ThemedText> : null}
       </View>
+      {errored && posts.length > 0 ? (
+        <View style={styles.errorBanner}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Couldn&apos;t refresh. Showing last loaded posts.
+          </ThemedText>
+        </View>
+      ) : null}
     </View>
   );
 
@@ -275,6 +282,14 @@ const styles = StyleSheet.create({
   emptyWrap: {
     paddingVertical: Spacing.five,
     paddingHorizontal: Spacing.four,
+    alignItems: 'center',
+  },
+  errorBanner: {
+    marginTop: Spacing.two,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,69,58,0.12)',
     alignItems: 'center',
   },
 });
