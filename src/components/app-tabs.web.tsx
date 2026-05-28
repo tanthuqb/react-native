@@ -27,8 +27,8 @@ export default function AppTabs() {
           <TabTrigger name="post" href="/post" asChild>
             <TabButton>+ Post</TabButton>
           </TabTrigger>
-          <TabTrigger name="settings" href="/settings" asChild>
-            <TabButton>Settings</TabButton>
+          <TabTrigger name="profile" href="/profile" asChild>
+            <TabButton>Profile</TabButton>
           </TabTrigger>
         </CustomTabList>
       </TabList>
